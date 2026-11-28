@@ -194,7 +194,15 @@ function Canvas({ onSessions, onClosePane }: AppProps) {
   /** Connect mode, during a drag: the step under the pointer, pending bumps, the arrow last touched. */
   /** Connect mode: the dragged box one move ago, and per box it ran into, the sides that touched first. */
   const contact = useRef<{ prev: Rect | null; ends: Map<string, { from: Anchor; to: Anchor }> }>({ prev: null, ends: new Map() });
-  const bump = useRef<{ over: string | null | undefined; queue: Promise<unknown>; edge: string | null; bumped: boolean }>({ over: null, queue: Promise.resolve(), edge: null, bumped: false });
+  /** Connect mode's drag: the step under it, pending bumps, the arrow last touched, and that arrow's
+   * ends when they were set from the sides that touched (`pinned`). */
+  const bump = useRef<{
+    over: string | null | undefined;
+    queue: Promise<unknown>;
+    edge: string | null;
+    bumped: boolean;
+    pinned: { id: string; ends: { from: Anchor; to: Anchor } } | null;
+  }>({ over: null, queue: Promise.resolve(), edge: null, bumped: false, pinned: null });
   /** Edges this browser just reversed, as they were then: the next click makes them two-way. */
   const reversedEdges = useRef(new Map<string, string>());
   /** Ends placed by hand before an edge was first reversed (null: none), restored when it is back as it was. */
@@ -884,6 +892,7 @@ function Canvas({ onSessions, onClosePane }: AppProps) {
     dragStart.current = Object.fromEntries(dragged.map((n) => [n.id, { ...positions.current[n.id], ...n.position }]));
     dragged.forEach((n) => dragging.current.add(n.id));
     bump.current.edge = null;
+    bump.current.pinned = null;
     // Whatever is under the pointer when the drag starts (a box lying under the dragged one) is not a
     // bump: only coming over a box during the drag connects.
     bump.current.over = undefined;
@@ -1051,6 +1060,7 @@ function Canvas({ onSessions, onClosePane }: AppProps) {
         const id = b.edge;
         if (id && touched && viewingRef.current === null) {
           anchors.current[id] = touched;
+          b.pinned = { id, ends: touched };
           unsentAnchors.current.add(id);
           await postLayout({}, { [id]: touched }, undefined, true)
             .catch(() => undefined)
@@ -1117,17 +1127,49 @@ function Canvas({ onSessions, onClosePane }: AppProps) {
       setNodeDrag(false);
       b.over = null;
       if (b.bumped) {
-        // Connect mode: the dragged step goes back where it was; the arrow it last touched is selected.
+        // Connect mode: the dragged step stays where it is let go (moved clear if it lies on another
+        // box), in the same undo step as the last bump; the arrow it last touched is selected.
         b.bumped = false;
         const from = dragged[0].id;
         dragging.current.delete(from);
-        const home = before[from];
-        if (home) {
-          positions.current[from] = home;
-          setNodes((nds) => nds.map((n) => (n.id === from ? place(n, home) : n)));
+        const box = nodeRect(dragged[0]);
+        const others = rf
+          .getNodes()
+          .filter((n) => n.id !== from && !isDecoration(n.id))
+          .map(nodeRect);
+        let at: XY = { ...positions.current[from], ...dragged[0].position };
+        if (others.some((o) => overlaps(box, o, 0))) {
+          const c = freeSpot({ x: box.x + box.width / 2, y: box.y + box.height / 2 }, { width: box.width, height: box.height }, others);
+          at = { x: c.x - box.width / 2, y: c.y - box.height / 2 };
         }
-        // Arrow sides follow where the boxes are, now the step is back home.
-        void b.queue.then(() => {
+        positions.current[from] = at;
+        setNodes((nds) => nds.map((n) => (n.id === from ? place(n, at) : n)));
+        void b.queue.then(async () => {
+          // Ends set from the sides that touched stay only while they still face each other.
+          const ends: Record<string, EdgeEndsPatch> = {};
+          const pin = b.pinned;
+          const edge = pin && stateRef.current?.edges.find((x) => x.id === pin.id);
+          if (pin && edge && anchors.current[pin.id] === pin.ends) {
+            const rect = (id: string): Rect | undefined => {
+              if (id === from) return { ...box, ...at };
+              const n = rf.getNode(id);
+              return n ? nodeRect(n) : undefined;
+            };
+            const sides = autoSides(stateRef.current!.direction, rect(edge.from), rect(edge.to));
+            if (sides.from !== pin.ends.from.side || sides.to !== pin.ends.to.side) {
+              delete anchors.current[pin.id];
+              ends[pin.id] = { from: null, to: null };
+            }
+          }
+          b.pinned = null;
+          if (viewingRef.current === null) {
+            Object.assign(unsentLayout.current, { [from]: at });
+            await postLayout({ [from]: at }, ends, undefined, true)
+              .catch(() => undefined)
+              .finally(() => {
+                if (unsentLayout.current[from] === at) delete unsentLayout.current[from];
+              });
+          }
           setEdgeVersion((v) => v + 1);
           if (b.edge) selectOnly([b.edge]);
         });
@@ -1140,7 +1182,7 @@ function Canvas({ onSessions, onClosePane }: AppProps) {
         setEdgeVersion((v) => v + 1);
       }
     },
-    [movedText, selectOnly, shareLayout],
+    [movedText, rf, selectOnly, shareLayout],
   );
 
   // The step a dragged step would connect to in connect mode is highlighted.

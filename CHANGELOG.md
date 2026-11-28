@@ -5,6 +5,13 @@ Newest first. Changes you can see in the editor come with a screenshot; the imag
 
 ## 2026-11-28
 
+### Connect mode keeps the box where you drop it
+
+After bumping, the dragged box no longer jumps back to where the drag started: it stays where you
+let go, or moves just clear when let go on top of another box. The arrow's ends keep the sides
+that touched while those still face each other, otherwise they turn automatic. One undo takes back
+the move and the last bump together.
+
 ### Connect on a light touch
 
 In connect mode, boxes connect as soon as their edges touch and overlap by about 4px. Before, the
