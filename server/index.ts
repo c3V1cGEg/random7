@@ -307,7 +307,12 @@ const AnchorSchema = z.object({ side: z.enum(SIDES), t: z.number().min(0).max(1)
 const LayoutSchema = z.object({
   positions: z.record(z.string().max(64), z.object({ x: z.number(), y: z.number(), w: z.number().optional(), h: z.number().optional() })).default({}),
   /** Edge attachment points by edge id; null puts that end back to automatic. */
-  anchors: z.record(z.string().max(64), z.object({ from: AnchorSchema.nullable().optional(), to: AnchorSchema.nullable().optional() })).default({}),
+  anchors: z.record(z.string().max(64), z.object({
+      from: AnchorSchema.nullable().optional(),
+      to: AnchorSchema.nullable().optional(),
+      /** Where the arrow's middle was dragged, relative to halfway between its ends; null: the automatic curve again. */
+      bend: z.object({ x: z.number().min(-5000).max(5000), y: z.number().min(-5000).max(5000) }).nullable().optional(),
+    })).default({}),
   client: z.string().max(64).optional(),
   /** Makes the change one undo step, listed under this name (e.g. "Moved 2 nodes"). */
   record: z.string().max(80).optional(),

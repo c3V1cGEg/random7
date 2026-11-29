@@ -21,6 +21,8 @@ export interface SelectionBarProps {
   onEdgeLabel(label: string): void;
   /** Cycles the selected arrows: reversed → both ends → as they were. */
   onDirection(): void;
+  /** Puts the selected bent arrows back to their automatic curve. */
+  onStraighten(): void;
   onDelete(): void;
   /** State diagrams offer state shapes instead of flowchart ones. */
   diagram?: "flowchart" | "state";
@@ -240,6 +242,11 @@ export function SelectionBar(p: SelectionBarProps) {
           >
             ⇄
           </button>
+          {p.edges.some((e) => e.data?.bend) && (
+            <button className="tool" title="Automatic curve: undo the bend (drag the middle of a selected arrow to bend it)" onClick={p.onStraighten}>
+              ⤳
+            </button>
+          )}
         </span>
       )}
       <span className="group">

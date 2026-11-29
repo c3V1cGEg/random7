@@ -353,6 +353,20 @@ test("layout joined to the latest undo step undoes and redoes with it (a reverse
   assert.deepEqual(s.browserState().anchors.e1, { from: { side: "top", t: 0.5 }, to: { side: "bottom", t: 0.5 } });
 });
 
+test("a bent edge keeps its bend with its ends, undoes as one step, and is cleared by null", () => {
+  const s = demo();
+  s.setLayout({}, undefined, { e1: { from: { side: "left", t: 0.5 } } }, "Moved the start of edge e1");
+  s.setLayout({}, undefined, { e1: { bend: { x: 40.04, y: -12 } } }, "Reshaped edge e1");
+  assert.deepEqual(s.browserState().anchors.e1, { from: { side: "left", t: 0.5 }, bend: { x: 40, y: -12 } });
+  s.undo();
+  assert.deepEqual(s.browserState().anchors.e1, { from: { side: "left", t: 0.5 } }, "only the bend undone");
+  s.redo();
+  s.setLayout({}, undefined, { e1: { from: null, bend: null } }, "Straightened edge e1");
+  assert.equal(s.browserState().anchors.e1, undefined, "nothing placed by hand is left");
+  s.setLayout({}, undefined, { e2: { bend: { x: 0, y: 30 } } }, "Reshaped edge e2");
+  assert.deepEqual(s.browserState().anchors.e2, { bend: { x: 0, y: 30 } }, "a bend alone is kept");
+});
+
 test("state diagrams have no two-way transitions", () => {
   const s = new CanvasStore();
   s.replaceDiagram(0, "stateDiagram-v2\n [*] --> Draft\n Draft --> Paid", "clear", "agent");

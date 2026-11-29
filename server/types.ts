@@ -154,9 +154,17 @@ export interface Anchor {
 export interface EdgeEnds {
   from?: Anchor;
   to?: Anchor;
+  /** The point the user dragged the arrow's middle to, as an offset from halfway between its two ends (none: the automatic curve). */
+  bend?: Bend;
 }
-/** An anchor update: null clears that end (back to automatic). */
-export type EdgeEndsPatch = { from?: Anchor | null; to?: Anchor | null };
+export interface Bend {
+  x: number;
+  y: number;
+}
+/** An anchor update: null clears that end (back to automatic), or the bend (back to the automatic curve). */
+export type EdgeEndsPatch = { from?: Anchor | null; to?: Anchor | null; bend?: Bend | null };
+/** Whether an edge has anything placed by hand. */
+export const hasEnds = (e: EdgeEnds | undefined): boolean => !!(e && (e.from || e.to || e.bend));
 
 export class CanvasError extends Error {
   readonly code: string;

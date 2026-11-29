@@ -1,4 +1,4 @@
-import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import {
   BaseEdge,
   EdgeLabelRenderer,
@@ -16,7 +16,7 @@ import {
   type NodeProps,
   type Edge,
 } from "@xyflow/react";
-import type { Anchor, ChangeStatus, Direction, NodeShape, Side } from "../../server/types.ts";
+import type { Anchor, Bend, ChangeStatus, Direction, NodeShape, Side } from "../../server/types.ts";
 import { anchorPoint, nearestAnchor, type EndAnchor, type Rect } from "./anchors.ts";
 import { STATUS_META } from "./kinds.ts";
 
@@ -49,6 +49,8 @@ export interface CanvasEdgeData extends Record<string, unknown> {
   /** Where each end attaches to its node. */
   from: EndAnchor;
   to: EndAnchor;
+  /** Where the user dragged the middle to, relative to halfway between the ends (none: the automatic curve). */
+  bend?: Bend;
 }
 export type CanvasNode = Node<CanvasNodeData>;
 export type CanvasEdge = Edge<CanvasEdgeData>;
@@ -79,6 +81,8 @@ export interface CanvasActions {
   resizeNode(id: string, r: { x: number; y: number; width: number; height: number }): void;
   /** Flowcharts: an edge end was dropped on `nodeId` at `anchor` (null: back to automatic placement). */
   moveEdgeEnd(edgeId: string, end: "from" | "to", nodeId: string, anchor: Anchor | null): void;
+  /** Flowcharts: the edge's middle was dragged (offset from halfway between its ends; null: the automatic curve again). */
+  bendEdge(edgeId: string, bend: Bend | null): void;
 }
 
 export interface TypeAhead {
@@ -102,6 +106,7 @@ export const ActionsContext = createContext<CanvasActions>({
   nextMessage() {},
   resizeNode() {},
   moveEdgeEnd() {},
+  bendEdge() {},
 });
 
 export function MarkBadges({ marks }: { marks: number[] }) {
@@ -492,6 +497,45 @@ function detourPath(sx: number, sy: number, tx: number, ty: number, lane: number
   return [`M ${sx},${sy} C ${sx},${sy + 60} ${lane},${sy + 20} ${lane},${sy + 80} L ${lane},${ty - 80} C ${lane},${ty - 20} ${tx},${ty - 60} ${tx},${ty}`, lane, Math.min(sy + 110, (sy + ty) / 2)];
 }
 
+const NORMAL: Record<Position, { x: number; y: number }> = {
+  [Position.Top]: { x: 0, y: -1 },
+  [Position.Bottom]: { x: 0, y: 1 },
+  [Position.Left]: { x: -1, y: 0 },
+  [Position.Right]: { x: 1, y: 0 },
+};
+
+/**
+ * A bent edge: leaves its node straight out of the side, passes through `p` (the point it was dragged
+ * to) running parallel to the line between its ends, and comes straight into its target.
+ */
+function bentPath(sx: number, sy: number, tx: number, ty: number, sp: Position, tp: Position, p: { x: number; y: number }): string {
+  const len = Math.hypot(tx - sx, ty - sy) || 1;
+  const d = { x: (tx - sx) / len, y: (ty - sy) / len };
+  const a = Math.hypot(p.x - sx, p.y - sy);
+  const b = Math.hypot(tx - p.x, ty - p.y);
+  const ks = Math.min(70, a * 0.5);
+  const kt = Math.min(70, b * 0.5);
+  const ns = NORMAL[sp];
+  const nt = NORMAL[tp];
+  const f = (v: number) => Math.round(v * 10) / 10;
+  return (
+    `M ${f(sx)},${f(sy)} C ${f(sx + ns.x * ks)},${f(sy + ns.y * ks)} ${f(p.x - d.x * a * 0.35)},${f(p.y - d.y * a * 0.35)} ${f(p.x)},${f(p.y)}` +
+    ` C ${f(p.x + d.x * b * 0.35)},${f(p.y + d.y * b * 0.35)} ${f(tx + nt.x * kt)},${f(ty + nt.y * kt)} ${f(tx)},${f(ty)}`
+  );
+}
+
+/** The point halfway along an SVG path. */
+function pathMiddle(d: string): { x: number; y: number } | null {
+  try {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    el.setAttribute("d", d);
+    const p = el.getPointAtLength(el.getTotalLength() / 2);
+    return { x: p.x, y: p.y };
+  } catch {
+    return null;
+  }
+}
+
 const SIDE_POSITION: Record<Side, Position> = { top: Position.Top, right: Position.Right, bottom: Position.Bottom, left: Position.Left };
 
 function useNodeRect(id: string): { rect: Rect; shape?: NodeShape } | null {
@@ -503,13 +547,16 @@ function useNodeRect(id: string): { rect: Rect; shape?: NodeShape } | null {
 
 export const CanvasEdgeView = memo(function CanvasEdgeView(props: EdgeProps<CanvasEdge>) {
   const { id, source, target, data, selected, markerEnd, markerStart } = props;
-  const { editingId, setEditingId, relabelEdge, touched, moveEdgeEnd } = useContext(ActionsContext);
+  const { editingId, setEditingId, relabelEdge, touched, moveEdgeEnd, bendEdge } = useContext(ActionsContext);
   const rf = useReactFlow();
   const store = useStoreApi<CanvasNode, CanvasEdge>();
   const src = useNodeRect(source);
   const tgt = useNodeRect(target);
   // An end being dragged follows the pointer until it is dropped on a node.
   const [drag, setDrag] = useState<{ end: "from" | "to"; x: number; y: number } | null>(null);
+  // The middle being dragged: where the pointer went down, the middle then, and (once it has moved) where the middle is now.
+  const bendStart = useRef<{ px: number; py: number; mx: number; my: number; pointer: number } | null>(null);
+  const [bendDrag, setBendDrag] = useState<{ x: number; y: number } | null>(null);
   const end = (which: "from" | "to", node: typeof src, fx: number, fy: number, fp: Position) => {
     if (drag?.end === which) return { x: drag.x, y: drag.y, pos: fp };
     const a = data?.[which];
@@ -550,10 +597,47 @@ export const CanvasEdgeView = memo(function CanvasEdgeView(props: EdgeProps<Canv
   });
   const mid = lr ? (sourceY + targetY) / 2 : (sourceX + targetX) / 2;
   const far = others !== null && mid > others;
-  const [path, lx, ly] =
-    lane !== null
+  const half = { x: (sourceX + targetX) / 2, y: (sourceY + targetY) / 2 };
+  const bendAt = bendDrag ?? (data?.bend ? { x: half.x + data.bend.x, y: half.y + data.bend.y } : null);
+  const [path, lx, ly] = bendAt
+    ? [bentPath(sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, bendAt), bendAt.x, bendAt.y]
+    : lane !== null
       ? detourPath(sourceX, sourceY, targetX, targetY, lane, lr)
       : edgePath(sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, far);
+  // Where the bend knob sits: the bend point, or halfway along the automatic curve.
+  const autoMiddle = useMemo(() => (selected && !bendAt ? pathMiddle(path) : null), [selected, bendAt, path]);
+  const middle = bendAt ?? autoMiddle ?? { x: lx, y: ly };
+  const flowAt = (e: { clientX: number; clientY: number }) => rf.screenToFlowPosition({ x: e.clientX, y: e.clientY });
+  // Dragging the knob, the selected line or its label bends the edge; a click without moving does nothing.
+  const bendHandlers = {
+    onPointerDown(e: PointerEvent<Element>) {
+      if (e.button !== 0) return;
+      e.stopPropagation();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      const p = flowAt(e);
+      bendStart.current = { px: p.x, py: p.y, mx: middle.x, my: middle.y, pointer: e.pointerId };
+    },
+    onPointerMove(e: PointerEvent<Element>) {
+      const b = bendStart.current;
+      if (!b || b.pointer !== e.pointerId) return;
+      const p = flowAt(e);
+      const zoom = rf.getZoom();
+      if (!bendDrag && Math.hypot(p.x - b.px, p.y - b.py) * zoom < 4) return;
+      setBendDrag({ x: b.mx + p.x - b.px, y: b.my + p.y - b.py });
+    },
+    onPointerUp(e: PointerEvent<Element>) {
+      const b = bendStart.current;
+      if (!b || b.pointer !== e.pointerId) return;
+      bendStart.current = null;
+      if (!bendDrag) return;
+      setBendDrag(null);
+      bendEdge(id, { x: bendDrag.x - half.x, y: bendDrag.y - half.y });
+    },
+    onPointerCancel() {
+      bendStart.current = null;
+      setBendDrag(null);
+    },
+  };
   const marks = data?.marks ?? [];
   const editing = editingId === id;
   const cls = [
@@ -568,8 +652,21 @@ export const CanvasEdgeView = memo(function CanvasEdgeView(props: EdgeProps<Canv
   return (
     <>
       <BaseEdge id={id} path={path} markerStart={markerStart} markerEnd={markerEnd} interactionWidth={20} className={cls} />
+      {selected && !editing && <path d={path} className="edge-bend-grip nodrag nopan" {...bendHandlers} />}
       {selected && !editing && (
         <EdgeLabelRenderer>
+          {!data?.label && (
+            <div
+              className={`edge-knob edge-bend-knob nodrag nopan${data?.bend ? " manual" : ""}${bendDrag ? " dragging" : ""}`}
+              style={{ transform: `translate(-50%, -50%) translate(${middle.x}px, ${middle.y}px)` }}
+              title="Drag to bend the arrow (or drag the line itself). Double-click: automatic curve"
+              {...bendHandlers}
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+                if (data?.bend) bendEdge(id, null);
+              }}
+            />
+          )}
           {(["from", "to"] as const).map((which) => {
             const at = which === "from" ? s : t;
             const nodeId = which === "from" ? source : target;
@@ -615,7 +712,11 @@ export const CanvasEdgeView = memo(function CanvasEdgeView(props: EdgeProps<Canv
       )}
       {(data?.label || marks.length > 0 || editing) && (
         <EdgeLabelRenderer>
-          <div className="edge-label nodrag nopan" style={{ transform: `translate(-50%, -50%) translate(${lx}px, ${ly}px)` }}>
+          <div
+            className={`edge-label nodrag nopan${selected && !editing ? " bendable" : ""}`}
+            style={{ transform: `translate(-50%, -50%) translate(${lx}px, ${ly}px)` }}
+            {...(selected && !editing ? bendHandlers : {})}
+          >
             {editing ? (
               <LabelEditor
                 className="edge-edit"

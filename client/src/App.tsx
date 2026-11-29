@@ -19,7 +19,7 @@ import {
   type OnBeforeDelete,
   type OnConnectEnd,
 } from "@xyflow/react";
-import { DIAGRAM_TYPES, awaitingAgent, type Anchor, type Annotation, type AnnotationKind, type ChangeOp, type ChangeStatus, type DiagramType, type EdgeEnds, type EdgeEndsPatch, type NodeShape } from "../../server/types.ts";
+import { DIAGRAM_TYPES, awaitingAgent, type Anchor, type Annotation, type AnnotationKind, type ChangeOp, type ChangeStatus, type DiagramType, type Bend, type EdgeEnds, type EdgeEndsPatch, type NodeShape, hasEnds } from "../../server/types.ts";
 import { autoSides, contactEnds, resolveAnchors, type Rect } from "./anchors.ts";
 import {
   ConflictError,
@@ -319,11 +319,11 @@ function Canvas({ onSessions, onClosePane }: AppProps) {
       Object.entries(dagreLayout(s.nodes, s.edges, s.direction, sizeOf)).map(([id, p]) => [id, { ...positions.current[id], ...p }]),
     );
     Object.assign(positions.current, laid);
-    // The user's own Tidy also puts hand-placed arrow ends back to automatic: after every box has moved,
-    // ends pinned for the old places would make loops. Undo brings them back with the positions.
+    // The user's own Tidy also puts hand-placed arrow ends and bends back to automatic: after every box
+    // has moved, ends pinned for the old places would make loops. Undo brings them back with the positions.
     const reset: Record<string, EdgeEndsPatch> = {};
     if (record && viewingRef.current === null) {
-      for (const id of Object.keys(anchors.current)) reset[id] = { from: null, to: null };
+      for (const id of Object.keys(anchors.current)) reset[id] = { from: null, to: null, bend: null };
       anchors.current = {};
     }
     const moved = Object.keys(laid).some((id) => !samePlace(before[id], laid[id])) || Object.keys(reset).length > 0;
@@ -440,7 +440,7 @@ function Canvas({ onSessions, onClosePane }: AppProps) {
     Object.assign(positions.current, apply);
     for (const [id, e] of Object.entries(ends)) {
       if (unsentAnchors.current.has(id)) continue;
-      if (e.from || e.to) anchors.current[id] = e;
+      if (hasEnds(e)) anchors.current[id] = e;
       else delete anchors.current[id];
     }
     setNodes((nds) => nds.map((n) => (apply[n.id] ? place(n, apply[n.id]) : n)));
@@ -553,7 +553,7 @@ function Canvas({ onSessions, onClosePane }: AppProps) {
         markerStart: e.both
           ? { type: MarkerType.ArrowClosed, width: 18, height: 18, orient: "auto-start-reverse", ...(e.status ? { color: STATUS_COLOR[e.status] } : {}) }
           : undefined,
-        data: { label: e.label, marks: edgeMarks.get(e.id) ?? [], status: e.status, direction: state.direction, fromAny: e.from === "any", ...ends[e.id] },
+        data: { label: e.label, marks: edgeMarks.get(e.id) ?? [], status: e.status, direction: state.direction, fromAny: e.from === "any", ...ends[e.id], bend: anchors.current[e.id]?.bend },
       }));
     });
   }, [state, edgeVersion, compare]);
@@ -643,7 +643,7 @@ function Canvas({ onSessions, onClosePane }: AppProps) {
     const ends: EdgeEnds = { ...anchors.current[edge] };
     if (anchor) ends[end] = anchor;
     else delete ends[end];
-    if (ends.from || ends.to) anchors.current[edge] = ends;
+    if (hasEnds(ends)) anchors.current[edge] = ends;
     else delete anchors.current[edge];
     unsentAnchors.current.add(edge);
     postLayout({}, { [edge]: { [end]: anchor } }, `Moved the ${end === "from" ? "start" : "end"} of edge ${edge}`)
@@ -651,6 +651,39 @@ function Canvas({ onSessions, onClosePane }: AppProps) {
       .finally(() => unsentAnchors.current.delete(edge));
     setEdgeVersion((v) => v + 1);
   }, []);
+
+  /** Sets (or clears) where an edge's middle was dragged to, reshaping its curve; shared, saved and undoable like positions. */
+  const bendEdge = useCallback((edge: string, bend: Bend | null) => {
+    if (comparingRef.current) return;
+    const ends: EdgeEnds = { ...anchors.current[edge] };
+    if (bend) ends.bend = bend;
+    else delete ends.bend;
+    if (hasEnds(ends)) anchors.current[edge] = ends;
+    else delete anchors.current[edge];
+    unsentAnchors.current.add(edge);
+    postLayout({}, { [edge]: { bend } }, bend ? `Reshaped edge ${edge}` : `Straightened edge ${edge}`)
+      .catch(() => undefined)
+      .finally(() => unsentAnchors.current.delete(edge));
+    setEdgeVersion((v) => v + 1);
+  }, []);
+
+  /** Puts bent edges back to their automatic curve, in one undo step. */
+  const straighten = useCallback((ids: string[]) => {
+    const bent = ids.filter((id) => anchors.current[id]?.bend);
+    if (!bent.length) return;
+    if (bent.length === 1) return bendEdge(bent[0], null);
+    if (comparingRef.current) return;
+    for (const id of bent) {
+      const { bend: _, ...rest } = anchors.current[id];
+      if (hasEnds(rest)) anchors.current[id] = rest;
+      else delete anchors.current[id];
+      unsentAnchors.current.add(id);
+    }
+    postLayout({}, Object.fromEntries(bent.map((id) => [id, { bend: null }])), `Straightened ${bent.length} edges`)
+      .catch(() => undefined)
+      .finally(() => bent.forEach((id) => unsentAnchors.current.delete(id)));
+    setEdgeVersion((v) => v + 1);
+  }, [bendEdge]);
 
   /** An edge end dropped on a node: reconnect if it is another node, then pin the end where it was dropped. */
   const moveEdgeEnd = useCallback(
@@ -936,7 +969,9 @@ function Canvas({ onSessions, onClosePane }: AppProps) {
           const at = (a: Anchor | undefined) => (a ? { side: a.side, t: a.t } : undefined);
           const from = at(drawn?.to ?? anchors.current[id]?.to);
           const to = at(drawn?.from ?? anchors.current[id]?.from);
-          ends = from || to ? { ...(from ? { from } : {}), ...(to ? { to } : {}) } : null;
+          // The bend is an offset from halfway between the ends, so it stays where it is drawn.
+          const bend = anchors.current[id]?.bend;
+          ends = from || to || bend ? { ...(from ? { from } : {}), ...(to ? { to } : {}), ...(bend ? { bend } : {}) } : null;
           // Automatic ends that would land on the same sides anyway (boxes side by side) stay automatic,
           // so the arrow keeps following its boxes when they move later.
           const rect = (nid: string) => {
@@ -944,7 +979,7 @@ function Canvas({ onSessions, onClosePane }: AppProps) {
             return n ? nodeRect(n) : undefined;
           };
           const auto = autoSides(s.direction, rect(e.to), rect(e.from));
-          if (!anchors.current[id] && from?.side === auto.from && to?.side === auto.to) ends = null;
+          if (!anchors.current[id]?.from && !anchors.current[id]?.to && from?.side === auto.from && to?.side === auto.to) ends = bend ? { bend } : null;
         }
         was[id] = anchors.current[id];
         if (ends) anchors.current[id] = ends;
@@ -1510,7 +1545,7 @@ function Canvas({ onSessions, onClosePane }: AppProps) {
   const changeDirection = useCallback(async () => {
     const s = stateRef.current;
     if (!s) return;
-    const reset: Record<string, EdgeEndsPatch> = Object.fromEntries(Object.keys(anchors.current).map((id) => [id, { from: null, to: null }]));
+    const reset: Record<string, EdgeEndsPatch> = Object.fromEntries(Object.keys(anchors.current).map((id) => [id, { from: null, to: null, bend: null }]));
     const ok = await send([{ op: "set_direction", direction: s.direction === "TD" ? "LR" : "TD" }]);
     // Hand-placed ends belong to the old direction's sides: back to automatic, in the same undo step.
     if (ok && Object.keys(reset).length && viewingRef.current === null) {
@@ -1675,9 +1710,10 @@ function Canvas({ onSessions, onClosePane }: AppProps) {
       editSequence: seq.editSequence,
       resizeNode,
       moveEdgeEnd,
+      bendEdge,
       nextMessage: seq.nextMessage,
     }),
-    [activeMark, addNext, editingId, focusMarkById, hoverMark, moveEdgeEnd, resizeNode, send, seq, state, touched],
+    [activeMark, addNext, bendEdge, editingId, focusMarkById, hoverMark, moveEdgeEnd, resizeNode, send, seq, state, touched],
   );
 
   const singleEdge = selectedEdges.length === 1 && !selectedNodes.length ? selectedEdges[0] : undefined;
@@ -1931,6 +1967,7 @@ function Canvas({ onSessions, onClosePane }: AppProps) {
                   }}
                   onEdgeLabel={(label) => void send([{ op: "update_edge", id: selectedEdges[0].id, label }])}
                   onDirection={() => cycleDirection(selectedEdges.map((e) => e.id))}
+                  onStraighten={() => straighten(selectedEdges.map((e) => e.id))}
                   onDelete={() =>
                     void rf.deleteElements({ nodes: selectedNodes.map((n) => ({ id: n.id })), edges: selectedEdges.map((e) => ({ id: e.id })) })
                   }
@@ -2217,7 +2254,7 @@ function ContextHint({
   }
   if (editing) hint = "Enter save · Tab save & add next step · Esc cancel";
   else if (nodes === 1 && !edges) hint = `Enter rename · Tab add next ${stateDiagram ? "state" : "step"} · M mark · drag a handle to connect · Del delete`;
-  else if (edges === 1 && !nodes) hint = "Enter edit label · R direction · M mark · drag an end along the border or onto another node · double-click an end: automatic · Del delete";
+  else if (edges === 1 && !nodes) hint = "Enter edit label · R direction · M mark · drag an end along the border or onto another node · drag the middle to bend · double-click an end: automatic · Del delete";
   else if (nodes || edges) hint = `${nodes + edges} selected · drag any selected node to move them together · M mark selection · Del delete`;
   else if (empty) hint = "Double-click to add a step · ? shortcuts";
   else hint = "Drag to select · Space-drag or scroll to pan · Ctrl+scroll or left button + scroll to zoom · double-click to add · Alt-click an arrow: direction · ? shortcuts";

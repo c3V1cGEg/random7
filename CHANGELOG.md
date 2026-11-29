@@ -3,6 +3,19 @@
 Newest first. Changes you can see in the editor come with a screenshot; the images live in
 [`docs/changelog/`](docs/changelog/).
 
+## 2026-11-29
+
+### Bend arrows by dragging them
+
+Select an arrow and drag its middle to change its shape: grab the square knob, the line itself, or
+the arrow's label. The arrow leaves and enters its boxes as before and runs through the point you
+let go, and it keeps that bend (relative to its ends) when the boxes move. Each bend is one undo
+step; double-click the knob or press **⤳** on the floating bar to go back to the automatic curve.
+**Tidy** and switching direction straighten bent arrows along with their ends. Bends are shared with
+other browsers and saved with the session, like positions; the agent's Mermaid is unchanged.
+
+![A labelled arrow bent out to the left by dragging its label](docs/changelog/bend-arrows.png)
+
 ## 2026-11-28
 
 ### Connect mode keeps the box where you drop it

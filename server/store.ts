@@ -26,6 +26,7 @@ import {
   FLOW_SHAPES,
   INITIAL_ID,
   STATE_SHAPES,
+  hasEnds,
   isGraphType,
   type GraphEdge,
   type GraphNode,
@@ -403,9 +404,12 @@ export class CanvasStore {
         if (a === null) delete next[end];
         else if (a && SIDES.includes(a.side) && Number.isFinite(a.t)) next[end] = { side: a.side, t: Math.round(Math.min(1, Math.max(0, a.t)) * 1000) / 1000 };
       }
-      if (next.from || next.to) this.anchorMap.set(id, next);
+      const b = patch?.bend;
+      if (b === null) delete next.bend;
+      else if (b && Number.isFinite(b.x) && Number.isFinite(b.y)) next.bend = { x: Math.round(b.x * 10) / 10, y: Math.round(b.y * 10) / 10 };
+      if (hasEnds(next)) this.anchorMap.set(id, next);
       else this.anchorMap.delete(id);
-      step.anchorsAfter[id] = next.from || next.to ? next : null;
+      step.anchorsAfter[id] = hasEnds(next) ? next : null;
       ends[id] = next;
     }
     if (!Object.keys(accepted).length && !Object.keys(ends).length) return;
