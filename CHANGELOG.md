@@ -3,6 +3,28 @@
 Newest first. Changes you can see in the editor come with a screenshot; the images live in
 [`docs/changelog/`](docs/changelog/).
 
+## 2026-11-30
+
+### The compare button stays in view in a long revision list
+
+In the **Revisions** tab only the list scrolls now: the tabs, the short explanation and the
+**Compare rX → rY** bar stay at the top. Pick two old revisions far down the list and the button to
+compare them is right there, without scrolling back up.
+
+![Revisions r1 and r5 picked at the bottom of a long list, with the Compare r1 → r5 bar still at the top](docs/changelog/revisions-compare-bar.png)
+
+### New sessions open as the last tab
+
+Session tabs are in the order the sessions were created instead of A–Z, so a new session, whether
+you or the agent made it or it was imported, is always the rightmost tab. Editing a session never
+moves its tab.
+
+Drag a tab left or right to put it where you want it, as in a web browser; the strip scrolls when you
+drag past its end. The order is shared with other browsers and kept across restarts, and new
+sessions still open after all the others. Right-click a tab → **Order tabs by creation** to go back.
+
+![The "mike" tab being dragged between "default" and "alpha"](docs/changelog/drag-tabs.png)
+
 ## 2026-11-29
 
 ### Bend arrows by dragging them

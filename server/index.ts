@@ -273,6 +273,18 @@ app.get("/api/s/:session/export", withSession((store, _req, res) => {
   return undefined;
 }));
 
+// The order the user dragged the session tabs into, shared by every browser.
+app.put("/api/tab-order", (req, res) => {
+  try {
+    const names = z.array(z.string().max(200)).max(1000).safeParse(req.body?.names);
+    if (!names.success) throw new CanvasError("invalid_request", "names must be a list of session names");
+    sessions.setTabOrder(names.data);
+    res.json({ ok: true });
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
 app.delete("/api/s/:session", (req, res) => {
   try {
     sessions.delete(String(req.params.session));

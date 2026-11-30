@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { SessionExistsError, createSession, exportUrl, importSession, sessionUrl, type SessionSummary } from "./api.ts";
+import { SessionExistsError, createSession, exportUrl, importSession, sessionUrl, setTabOrder, type SessionSummary } from "./api.ts";
 
 const ago = (iso: string) => {
   const secs = Math.round((Date.now() - Date.parse(iso)) / 1000);
@@ -53,6 +53,7 @@ export interface TabActions {
 /**
  * One tab per canvas session, with a button that copies its name for the agent prompt.
  * Right-click a tab for split view, export / import, a PNG image or Visio file, clear and delete.
+ * Drag a tab sideways to move it; the order is shared and saved.
  * `shown` are the sessions on screen (two in split view: left, right).
  */
 export function SessionTabs({
@@ -81,9 +82,69 @@ export function SessionTabs({
   useDismiss(newOpen, newRef, () => setNewOpen(false));
   const split = shown.length > 1;
 
-  // Stable order (the server lists by last update, which would make tabs jump around).
-  const tabs = [...sessions].sort((a, b) => a.name.localeCompare(b.name));
-  for (const s of shown) if (!tabs.some((t) => t.name === s)) tabs.push({ name: s } as SessionSummary);
+  // The order the user dragged the tabs into, then the rest oldest first, so a new session's tab is
+  // always the rightmost. By creation, not last update, so tabs never move when a session changes.
+  const sorted = [...sessions].sort(
+    (a, b) => (a.tab ?? Infinity) - (b.tab ?? Infinity) || (a.createdAt ?? "").localeCompare(b.createdAt ?? "") || a.name.localeCompare(b.name),
+  );
+  for (const s of shown) if (!sorted.some((t) => t.name === s)) sorted.push({ name: s } as SessionSummary);
+  // While a tab is dragged, and after the drop until the server sends the new order: that order.
+  const [moved, setMoved] = useState<string[] | null>(null);
+  const tabs = moved
+    ? [...moved.flatMap((n) => sorted.filter((t) => t.name === n)), ...sorted.filter((t) => !moved.includes(t.name))]
+    : sorted;
+  const drag = useRef<{ name: string; x: number; active: boolean } | null>(null);
+  /** The click that ends a drag does not open the tab. */
+  const dragged = useRef(false);
+  const [dragging, setDragging] = useState<string | null>(null);
+  useEffect(() => {
+    if (!drag.current) setMoved(null);
+  }, [sessions]);
+
+  const dragStart = (e: React.PointerEvent, name: string) => {
+    if (e.button !== 0) return;
+    drag.current = { name, x: e.clientX, active: false };
+  };
+  const dragMove = (e: React.PointerEvent<HTMLElement>) => {
+    const d = drag.current;
+    const el = strip.current;
+    if (!d || !el) return;
+    if (!d.active) {
+      if (Math.abs(e.clientX - d.x) < 5) return;
+      d.active = true;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      setDragging(d.name);
+    }
+    // Past the end of the strip: scroll it, so a tab can go to a place that is out of view.
+    const box = el.getBoundingClientRect();
+    if (e.clientX < box.left + 24) el.scrollLeft -= 12;
+    else if (e.clientX > box.right - 24) el.scrollLeft += 12;
+    // The dragged tab goes before the first other tab whose middle is right of the pointer.
+    const others = [...el.querySelectorAll<HTMLElement>(".session-tab")].filter((t) => t.dataset.name !== d.name);
+    const at = others.findIndex((t) => {
+      const r = t.getBoundingClientRect();
+      return e.clientX < r.left + r.width / 2;
+    });
+    const names = others.map((t) => t.dataset.name!);
+    names.splice(at < 0 ? names.length : at, 0, d.name);
+    const current = tabs.map((t) => t.name);
+    if (names.join("\n") !== current.join("\n")) setMoved(names);
+  };
+  const dragEnd = () => {
+    const d = drag.current;
+    drag.current = null;
+    if (!d?.active) return;
+    dragged.current = true;
+    setTimeout(() => (dragged.current = false), 0);
+    setDragging(null);
+    const names = tabs.map((t) => t.name);
+    if (names.join("\n") === sorted.map((t) => t.name).join("\n")) return setMoved(null);
+    setMoved(names);
+    setTabOrder(names).catch((err) => {
+      setMoved(null);
+      actions.error(`Could not save the tab order: ${(err as Error).message}`);
+    });
+  };
 
   // Ctrl/Cmd+N opens the new-session form where the browser lets the page have it (most keep it for
   // "new window"), so Alt/Option+N does the same everywhere.
@@ -236,9 +297,16 @@ export function SessionTabs({
             <a
               key={s.name}
               href={sessionUrl(s.name)}
-              className={`session-tab${current ? " current" : ""}${split && s.name === active ? " active" : ""}${menu?.name === s.name ? " menu-open" : ""}`}
-              title={[s.title, info, "Right-click: split view, export, import, PNG / Visio, clear, delete"].filter(Boolean).join("\n")}
+              data-name={s.name}
+              draggable={false}
+              className={`session-tab${current ? " current" : ""}${split && s.name === active ? " active" : ""}${menu?.name === s.name ? " menu-open" : ""}${dragging === s.name ? " dragging" : ""}`}
+              title={[s.title, info, "Drag to move the tab · Right-click: split view, export, import, PNG / Visio, clear, delete"].filter(Boolean).join("\n")}
+              onPointerDown={(e) => dragStart(e, s.name)}
+              onPointerMove={dragMove}
+              onPointerUp={dragEnd}
+              onPointerCancel={dragEnd}
               onClick={(e) => {
+                if (dragged.current) return void e.preventDefault();
                 if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) return; // new browser tab/window
                 e.preventDefault();
                 actions.open(s.name);
@@ -377,6 +445,15 @@ export function SessionTabs({
               {label}
             </button>
           ))}
+          {sessions.some((s) => s.tab !== undefined) && (
+            <button
+              className="menu-item"
+              onClick={pick(() => setTabOrder([]).catch((err) => actions.error((err as Error).message)))}
+              title="Undo the tab moves: tabs go back to the order the sessions were created in"
+            >
+              ↺ Order tabs by creation
+            </button>
+          )}
           <hr />
           <button className="menu-item" onClick={pick(() => actions.clear(menu.name))}>
             ⌫ Clear canvas

@@ -42,7 +42,10 @@ The server holds any number of **named canvas sessions**. Each one is an indepen
 its own diagram, marks (numbering starts at #1 per session), revisions, undo history and layout.
 
 - **Browser:** `http://127.0.0.1:4317/` opens `default`; `/s/<name>` opens another. Each session is a
-  tab at the top; **+ New session** (or Alt+N) creates one. Right-click a tab to export, import,
+  tab at the top, in the order they were created, so a new one (yours, the agent's or an import) is
+  always the rightmost. Drag a tab sideways to move it; the order is shared by every browser and saved
+  (`tab-order.json` in the sessions folder), and a tab's menu → **Order tabs by creation** undoes it.
+  **+ New session** (or Alt+N) creates one. Right-click a tab to export, import,
   clear or delete it, or to show it next to the open one. **Clear canvas** starts the session over as
   if new: diagram, marks, revisions and undo history go, and revision, mark and node numbers start
   again (r0, #1, n1).

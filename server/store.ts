@@ -181,6 +181,10 @@ export interface SessionSummary {
   /** Flowchart nodes, or sequence participants + items. */
   nodes: number;
   marks: number;
+  /** When the session was created here (also for imports); the browser orders its tabs by it. */
+  createdAt: string;
+  /** Place in the tab order the user dragged the tabs into (`SessionManager.list` only); others follow by `createdAt`. */
+  tab?: number;
   updatedAt: string;
 }
 
@@ -493,6 +497,7 @@ export class CanvasStore {
       revision: this._revision,
       nodes: this.model.type === "sequence" ? this.model.sequence.participants.length + countItems(this.model.sequence) : this.model.nodes.size,
       marks: this.model.annotations.size,
+      createdAt: this.createdAt,
       updatedAt: this.updatedAt,
     };
   }

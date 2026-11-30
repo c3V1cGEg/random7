@@ -459,6 +459,8 @@ button.icon.danger:hover { color: var(--k-incorrect); }
   color: var(--muted); text-decoration: none; white-space: nowrap;
 }
 .session-name { overflow: hidden; text-overflow: ellipsis; }
+.session-tab { user-select: none; -webkit-user-drag: none; }
+.session-tab.dragging { background: #e2dfd5; color: var(--ink); cursor: grabbing; box-shadow: 0 2px 6px rgb(0 0 0 / 0.15); }
 .session-tab:hover, .session-tab.menu-open { background: #efede6; color: var(--ink); }
 .session-tab.current { background: var(--panel); border-color: var(--line); color: var(--ink); font-weight: 600; }
 .session-tab.active { box-shadow: inset 0 2px 0 var(--accent); }
@@ -739,6 +741,10 @@ button.icon.danger:hover { color: var(--k-incorrect); }
 .panel-tabs button:hover { color: var(--ink); }
 .panel-tabs button.on { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
 .revisions > .muted { margin: 0 0 8px; }
+/* The panel fills the sidebar and only its list scrolls, so the compare bar stays at the top. */
+.panel.revisions { flex: 1 1 0; min-height: 160px; display: flex; flex-direction: column; }
+.revisions > .muted, .revisions > .compare-bar { flex-shrink: 0; }
+.rev-scroll { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -10px -10px; padding: 0 10px 10px; }
 .rev-list { position: relative; padding-left: var(--graph); }
 .rev-graph { position: absolute; left: 0; top: 0; pointer-events: none; }
 .rev-graph .dot { fill: #7c3aed; stroke: #7c3aed55; }

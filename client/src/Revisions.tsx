@@ -170,60 +170,63 @@ export function RevisionsPanel({
           </button>
         </div>
       )}
-      <div className="rev-list" style={{ ["--graph" as string]: `${width}px` }}>
-        <svg className="rev-graph" width={width} height={rows.length * ROW} aria-hidden>
-          {straight.map((i) => (
-            <line key={`s${i}`} x1={10} x2={10} y1={y(i)} y2={y(i + 1)} stroke={LANE_COLORS[0]} strokeWidth={2} />
-          ))}
-          {arcs.map(({ from, to, lane }) => {
-            const x = 10 + lane * LANE;
-            const end = to >= rows.length ? rows.length * ROW : y(to);
-            const r = Math.min(8, (end - y(from)) / 2);
-            const d = `M 10 ${y(from)} Q ${x} ${y(from)} ${x} ${y(from) + r} L ${x} ${end - r} Q ${x} ${end} ${to >= rows.length ? x : 10} ${end}`;
-            return <path key={`a${from}`} d={d} fill="none" stroke={LANE_COLORS[lane % LANE_COLORS.length]} strokeWidth={2} />;
-          })}
-          {rows.map((r, i) => (
-            <circle
+      {/* Only the list scrolls: the compare bar above stays in view, however far down the picks are. */}
+      <div className="rev-scroll">
+        <div className="rev-list" style={{ ["--graph" as string]: `${width}px` }}>
+          <svg className="rev-graph" width={width} height={rows.length * ROW} aria-hidden>
+            {straight.map((i) => (
+              <line key={`s${i}`} x1={10} x2={10} y1={y(i)} y2={y(i + 1)} stroke={LANE_COLORS[0]} strokeWidth={2} />
+            ))}
+            {arcs.map(({ from, to, lane }) => {
+              const x = 10 + lane * LANE;
+              const end = to >= rows.length ? rows.length * ROW : y(to);
+              const r = Math.min(8, (end - y(from)) / 2);
+              const d = `M 10 ${y(from)} Q ${x} ${y(from)} ${x} ${y(from) + r} L ${x} ${end - r} Q ${x} ${end} ${to >= rows.length ? x : 10} ${end}`;
+              return <path key={`a${from}`} d={d} fill="none" stroke={LANE_COLORS[lane % LANE_COLORS.length]} strokeWidth={2} />;
+            })}
+            {rows.map((r, i) => (
+              <circle
+                key={r.revision}
+                cx={10}
+                cy={y(i)}
+                r={r.revision === current ? 5.5 : 4}
+                className={r.source === "agent" ? "dot agent" : "dot"}
+                strokeWidth={r.revision === current ? 3 : 0}
+              />
+            ))}
+          </svg>
+          {rows.map((r) => (
+            <button
               key={r.revision}
-              cx={10}
-              cy={y(i)}
-              r={r.revision === current ? 5.5 : 4}
-              className={r.source === "agent" ? "dot agent" : "dot"}
-              strokeWidth={r.revision === current ? 3 : 0}
-            />
+              className={`rev-row${r.revision === current ? " current" : ""}${picked.includes(r.revision) ? " picked" : ""}`}
+              onClick={(e) => {
+                if (!(e.ctrlKey || e.metaKey || e.shiftKey)) return onOpen(r.revision);
+                setPicked((p) => (p.includes(r.revision) ? p.filter((x) => x !== r.revision) : [...p, r.revision].slice(-2)));
+              }}
+              title={`${r.revision === head ? "The latest revision" : `Open revision ${r.revision}`} · Ctrl+click to pick it for comparing`}
+            >
+              <span className="rev-top">
+                <b>r{r.revision}</b>
+                <span className={`who ${r.source}`}>{r.source === "agent" ? (r.actor ?? "Agent") : "You"}</span>
+                {r.revision === head && <span className="rev-tag latest">latest</span>}
+                {compared?.includes(r.revision) ? (
+                  <span className="rev-tag viewing">{r.revision === compared[0] ? "compared from" : "compared to"}</span>
+                ) : (
+                  r.revision === viewing && <span className="rev-tag viewing">viewing</span>
+                )}
+                {r.parent !== null && r.parent !== r.revision - 1 && <span className="rev-tag from">from r{r.parent}</span>}
+                <span className="rev-time">{time(r.at)}</span>
+              </span>
+              <span className="rev-text">{revisionText(r)}</span>
+            </button>
           ))}
-        </svg>
-        {rows.map((r) => (
-          <button
-            key={r.revision}
-            className={`rev-row${r.revision === current ? " current" : ""}${picked.includes(r.revision) ? " picked" : ""}`}
-            onClick={(e) => {
-              if (!(e.ctrlKey || e.metaKey || e.shiftKey)) return onOpen(r.revision);
-              setPicked((p) => (p.includes(r.revision) ? p.filter((x) => x !== r.revision) : [...p, r.revision].slice(-2)));
-            }}
-            title={`${r.revision === head ? "The latest revision" : `Open revision ${r.revision}`} · Ctrl+click to pick it for comparing`}
-          >
-            <span className="rev-top">
-              <b>r{r.revision}</b>
-              <span className={`who ${r.source}`}>{r.source === "agent" ? (r.actor ?? "Agent") : "You"}</span>
-              {r.revision === head && <span className="rev-tag latest">latest</span>}
-              {compared?.includes(r.revision) ? (
-                <span className="rev-tag viewing">{r.revision === compared[0] ? "compared from" : "compared to"}</span>
-              ) : (
-                r.revision === viewing && <span className="rev-tag viewing">viewing</span>
-              )}
-              {r.parent !== null && r.parent !== r.revision - 1 && <span className="rev-tag from">from r{r.parent}</span>}
-              <span className="rev-time">{time(r.at)}</span>
-            </span>
-            <span className="rev-text">{revisionText(r)}</span>
+        </div>
+        {list.length > limit && (
+          <button className="ghost small" onClick={() => setLimit(limit + PAGE)}>
+            Show older ({list.length - limit} more)
           </button>
-        ))}
+        )}
       </div>
-      {list.length > limit && (
-        <button className="ghost small" onClick={() => setLimit(limit + PAGE)}>
-          Show older ({list.length - limit} more)
-        </button>
-      )}
     </section>
   );
 }

@@ -68,6 +68,12 @@ export const postLayout = (positions: Record<string, XY>, anchors: Record<string
 
 export const createSession = (name: string, type: "flowchart" | "sequence" | "state" = "flowchart") => post<SessionSummary>("/api/sessions", { name, type });
 
+/** Saves the order the user dragged the session tabs into (shared with every browser); [] goes back to creation order. */
+export async function setTabOrder(names: string[]): Promise<void> {
+  const res = await fetch("/api/tab-order", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ names }) });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).message ?? `HTTP ${res.status}`);
+}
+
 /** Download URL of a session's export file (the same JSON the server keeps on disk). */
 export const exportUrl = (name: string) => `/api/s/${encodeURIComponent(name)}/export`;
 

@@ -166,3 +166,50 @@ test("clearing a session starts its revisions, undo and counters over, also on d
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("sessions keep their creation time through edits and restarts; an imported one counts as created now", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "canvas-created-"));
+  try {
+    let sessions = new SessionManager(dir);
+    const a = sessions.create("zeta");
+    const createdA = a.summary().createdAt;
+    await new Promise((r) => setTimeout(r, 5));
+    a.applyPatch(a.revision, [{ op: "add_node", label: "Later" }], "user");
+    assert.equal(a.summary().createdAt, createdA, "an edit does not change it");
+    assert.notEqual(a.summary().updatedAt, createdA);
+    const exported = a.toStored();
+    await new Promise((r) => setTimeout(r, 5));
+    const b = sessions.import(exported, "alpha");
+    assert.ok(b.summary().createdAt > createdA, "the import is newer than the session it came from");
+    sessions.flush();
+    sessions = new SessionManager(dir);
+    assert.equal(sessions.get("zeta").summary().createdAt, createdA);
+    assert.equal(sessions.get("alpha").summary().createdAt, b.summary().createdAt);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the tab order the user set is listed, saved, forgets deleted sessions, and [] goes back to creation order", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "canvas-tabs-"));
+  try {
+    let sessions = new SessionManager(dir);
+    sessions.create("b");
+    sessions.create("c");
+    const tabs = () => Object.fromEntries(sessions.list().map((s) => [s.name, s.tab]));
+    assert.deepEqual(tabs(), { default: undefined, b: undefined, c: undefined });
+    sessions.setTabOrder(["c", "nope", "default", "c", "b"]);
+    assert.deepEqual(tabs(), { c: 0, default: 1, b: 2 });
+    sessions.flush();
+    sessions = new SessionManager(dir);
+    assert.deepEqual(tabs(), { c: 0, default: 1, b: 2 }, "kept across restarts, and not read as a session");
+    assert.ok(!sessions.has("tab-order"));
+    sessions.delete("c");
+    sessions.create("c");
+    assert.deepEqual(tabs(), { default: 0, b: 1, c: undefined }, "a session made again under a deleted name goes last");
+    sessions.setTabOrder([]);
+    assert.deepEqual(tabs(), { default: undefined, b: undefined, c: undefined });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
