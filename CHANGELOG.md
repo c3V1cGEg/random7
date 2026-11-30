@@ -5,6 +5,16 @@ Newest first. Changes you can see in the editor come with a screenshot; the imag
 
 ## 2026-11-30
 
+### Crossing arrows hop over each other
+
+Where two arrows cross, one of them now jumps over the other with a small half-circle, so it is clear
+which line goes where. The more horizontal arrow hops, as in Visio; crossings close together share
+one wider hop, and there are none right by the boxes. The hops follow the arrows live while you drag.
+They are drawing only: the arrow keeps its curve on both sides of the hop, and the Visio export and
+what the agent sees are unchanged.
+
+![The arrow from Check to Build hopping over the arrow from Start to Plan](docs/changelog/line-jumps.png)
+
 ### The compare button stays in view in a long revision list
 
 In the **Revisions** tab only the list scrolls now: the tabs, the short explanation and the

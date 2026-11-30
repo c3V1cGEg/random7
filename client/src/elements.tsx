@@ -18,6 +18,7 @@ import {
 } from "@xyflow/react";
 import type { Anchor, Bend, ChangeStatus, Direction, NodeShape, Side } from "../../server/types.ts";
 import { anchorPoint, nearestAnchor, type EndAnchor, type Rect } from "./anchors.ts";
+import { useJumpedPath } from "./jumps.ts";
 import { STATUS_META } from "./kinds.ts";
 
 export interface CanvasNodeData extends Record<string, unknown> {
@@ -638,6 +639,8 @@ export const CanvasEdgeView = memo(function CanvasEdgeView(props: EdgeProps<Canv
       setBendDrag(null);
     },
   };
+  // Where it crosses other arrows, one of the two hops over the other (drawing only).
+  const drawn = useJumpedPath(id, path);
   const marks = data?.marks ?? [];
   const editing = editingId === id;
   const cls = [
@@ -651,7 +654,7 @@ export const CanvasEdgeView = memo(function CanvasEdgeView(props: EdgeProps<Canv
     .join(" ");
   return (
     <>
-      <BaseEdge id={id} path={path} markerStart={markerStart} markerEnd={markerEnd} interactionWidth={20} className={cls} />
+      <BaseEdge id={id} path={drawn} markerStart={markerStart} markerEnd={markerEnd} interactionWidth={20} className={cls} />
       {selected && !editing && <path d={path} className="edge-bend-grip nodrag nopan" {...bendHandlers} />}
       {selected && !editing && (
         <EdgeLabelRenderer>

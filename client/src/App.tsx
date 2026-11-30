@@ -59,6 +59,7 @@ import { useSequence } from "./useSequence.ts";
 import { SelectionBar, nodeRect } from "./SelectionBar.tsx";
 import { ActivityPanel, MarksPanel, MermaidPanel, type ActivityItem } from "./Sidebar.tsx";
 import { ComparePanel, RevisionsPanel, UndoButton } from "./Revisions.tsx";
+import { basePath } from "./jumps.ts";
 import { comparisonState, diffRevisions, type RevisionDiff } from "./diff.ts";
 import { diagramPng, download, drawnBounds } from "./snapshot.ts";
 import { buildVsdx, cubics } from "./vsdx.ts";
@@ -1473,8 +1474,12 @@ function Canvas({ onSessions, onClosePane }: AppProps) {
       return [{ ...n, x, y, width: node.measured.width ?? 0, height: node.measured.height ?? 0 }];
     });
     const edges = s.edges.flatMap((e) => {
-      const path = edgePath(e.id);
-      if (!path) return [];
+      const shown = edgePath(e.id);
+      if (!shown) return [];
+      // The arrow's own curve: the hops where it crosses others are for the screen only.
+      const base = basePath(e.id);
+      const path = base ? document.createElementNS("http://www.w3.org/2000/svg", "path") : shown;
+      if (base) path.setAttribute("d", base);
       const at = (length: number) => {
         const { x, y } = path.getPointAtLength(length);
         return { x, y };
