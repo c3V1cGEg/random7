@@ -3,6 +3,18 @@
 Newest first. Changes you can see in the editor come with a screenshot; the images live in
 [`docs/changelog/`](docs/changelog/).
 
+## 2026-12-01
+
+### Dashed and dotted arrows
+
+Arrows can now be solid, dashed or dotted. Select one or more and pick the line on the floating bar;
+the button for the current style is highlighted. The agent sees the style in the Mermaid (dashed is
+`-.->`, dotted is `-.->` with the class `dotted`) and can set it too. The Visio export keeps it as a
+dash or dot line pattern. Changes show in Activity and in Revisions, and Undo takes them back. State
+diagrams keep transitions solid, because a dashed line already means "possible from every state" there.
+
+![A solid, a dashed and a dotted arrow, with the solid/dashed/dotted buttons on the floating bar](docs/changelog/line-styles.png)
+
 ## 2026-11-30
 
 ### Crossing arrows hop over each other

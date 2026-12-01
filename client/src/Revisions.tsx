@@ -239,6 +239,7 @@ const FIELD_LABEL: Record<string, string> = {
   status: "proposal colour",
   ends: "connects",
   arrow: "arrow",
+  line: "line style",
   kind: "kind",
   sections: "sections",
   position: "order",

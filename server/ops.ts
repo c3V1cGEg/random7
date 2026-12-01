@@ -3,7 +3,7 @@
 
 import { z } from "zod";
 import { FRAGMENT_KINDS, NOTE_PLACEMENTS, SEQ_ARROWS } from "./sequence.ts";
-import { ANNOTATION_KINDS, CHANGE_STATUSES, DIAGRAM_TYPES, LIMITS, NODE_SHAPES } from "./types.ts";
+import { ANNOTATION_KINDS, CHANGE_STATUSES, DIAGRAM_TYPES, LIMITS, LINE_STYLES, NODE_SHAPES } from "./types.ts";
 
 const id = z.string().min(1).max(64);
 /** Mermaid-style `<br>` sent inside JSON would show up literally; it means a line break, so store `\n`. */
@@ -14,6 +14,7 @@ const kind = z.enum(ANNOTATION_KINDS);
 const text = z.string().max(LIMITS.textLength);
 const ids = z.array(id).max(LIMITS.nodes + LIMITS.edges);
 const status = z.enum(CHANGE_STATUSES).describe("Proposal status: new | changed | removed (omit for existing, unchanged)");
+const line = z.enum(LINE_STYLES).describe("Flowcharts: solid (default) | dashed (Mermaid -.->) | dotted (-.-> with class dotted)");
 const statusUpdate = z.enum(CHANGE_STATUSES).nullable().optional().describe("new | changed | removed; null clears it (existing)");
 
 const seqText = z.string().max(LIMITS.labelLength).overwrite(lineBreaks).describe("Text; \\n for a line break");
@@ -148,6 +149,7 @@ export const OperationSchema = z.discriminatedUnion("op", [
     label: label.optional(),
     status: status.optional(),
     both: z.boolean().optional().describe("Flowcharts: arrowheads at both ends (Mermaid <-->)"),
+    line: line.optional(),
   }),
   z.object({
     op: z.literal("update_edge"),
@@ -157,6 +159,7 @@ export const OperationSchema = z.discriminatedUnion("op", [
     label: label.nullable().optional().describe("null or empty string clears the label"),
     status: statusUpdate,
     both: z.boolean().optional().describe("Flowcharts: true = arrowheads at both ends (Mermaid <-->), false = one arrowhead at `to`"),
+    line: line.optional(),
   }),
   z.object({ op: z.literal("remove_edge"), id }),
   z.object({

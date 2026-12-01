@@ -554,7 +554,7 @@ function Canvas({ onSessions, onClosePane }: AppProps) {
         markerStart: e.both
           ? { type: MarkerType.ArrowClosed, width: 18, height: 18, orient: "auto-start-reverse", ...(e.status ? { color: STATUS_COLOR[e.status] } : {}) }
           : undefined,
-        data: { label: e.label, marks: edgeMarks.get(e.id) ?? [], status: e.status, direction: state.direction, fromAny: e.from === "any", ...ends[e.id], bend: anchors.current[e.id]?.bend },
+        data: { label: e.label, marks: edgeMarks.get(e.id) ?? [], status: e.status, direction: state.direction, fromAny: e.from === "any", line: e.line, ...ends[e.id], bend: anchors.current[e.id]?.bend },
       }));
     });
   }, [state, edgeVersion, compare]);
@@ -1973,6 +1973,7 @@ function Canvas({ onSessions, onClosePane }: AppProps) {
                   onEdgeLabel={(label) => void send([{ op: "update_edge", id: selectedEdges[0].id, label }])}
                   onDirection={() => cycleDirection(selectedEdges.map((e) => e.id))}
                   onStraighten={() => straighten(selectedEdges.map((e) => e.id))}
+                  onLine={(line) => void send(selectedEdges.map((e) => ({ op: "update_edge" as const, id: e.id, line })))}
                   onDelete={() =>
                     void rf.deleteElements({ nodes: selectedNodes.map((n) => ({ id: n.id })), edges: selectedEdges.map((e) => ({ id: e.id })) })
                   }

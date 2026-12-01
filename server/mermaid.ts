@@ -58,9 +58,13 @@ const STATUS_STYLE: Record<ChangeStatus, string> = {
   removed: "fill:#fee2e2,stroke:#dc2626,color:#7f1d1d,stroke-dasharray:5 4",
 };
 
-function checkStatus(name: string, lineNo: number): ChangeStatus {
+/** A dotted line: Mermaid only has `-.->` (drawn dashed), so dotted arrows also get this class. */
+const DOTTED_STYLE = "stroke-dasharray:1 4,stroke-linecap:round";
+
+function checkStatus(name: string, lineNo: number): ChangeStatus | "dotted" {
+  if (name === "dotted") return name;
   if (!(CHANGE_STATUSES as readonly string[]).includes(name)) {
-    throw lineError(lineNo, `unknown class "${name}"; supported change classes: ${CHANGE_STATUSES.join(", ")}`);
+    throw lineError(lineNo, `unknown class "${name}"; supported classes: ${CHANGE_STATUSES.join(", ")}, and dotted for edges`);
   }
   return name as ChangeStatus;
 }
@@ -82,7 +86,7 @@ export function toMermaid(graph: Graph): string {
   }
   for (const e of graph.edges) {
     const label = e.label ? `|"${encodeLabel(e.label)}"|` : "";
-    lines.push(`    ${e.from} ${e.id}@${e.both ? "<-->" : "-->"}${label} ${e.to}`);
+    lines.push(`    ${e.from} ${e.id}@${e.both ? "<" : ""}${e.line ? "-.->" : "-->"}${label} ${e.to}`);
   }
   // Edge classes need a separate statement; nodes carry theirs inline (:::status).
   const used = new Set<ChangeStatus>();
@@ -94,7 +98,10 @@ export function toMermaid(graph: Graph): string {
       lines.push(`    class ${ids.join(",")} ${status}`);
     }
   }
+  const dotted = graph.edges.filter((e) => e.line === "dotted").map((e) => e.id);
+  if (dotted.length) lines.push(`    class ${dotted.join(",")} dotted`);
   for (const status of CHANGE_STATUSES) if (used.has(status)) lines.push(`    classDef ${status} ${STATUS_STYLE[status]}`);
+  if (dotted.length) lines.push(`    classDef dotted ${DOTTED_STYLE}`);
   return lines.join("\n");
 }
 
@@ -119,7 +126,9 @@ const UNSUPPORTED_KEYWORDS = /^(subgraph|end|style|linkStyle|click|direction|acc
 function parseClassSuffix(ref: NodeRef, rest: string, lineNo: number): { ref: NodeRef; rest: string } {
   const m = /^:::([A-Za-z][\w-]*)/.exec(rest);
   if (!m) return { ref, rest };
-  return { ref: { ...ref, status: checkStatus(m[1], lineNo) }, rest: rest.slice(m[0].length) };
+  const status = checkStatus(m[1], lineNo);
+  if (status === "dotted") throw lineError(lineNo, `class dotted is for edges; ${ref.id} is a node`);
+  return { ref: { ...ref, status }, rest: rest.slice(m[0].length) };
 }
 
 /**
@@ -181,9 +190,9 @@ export function parseMermaid(source: string): ParseResult {
   const declared = new Set<string>();
   const edges: GraphEdge[] = [];
   const edgeIds = new Set<string>();
-  const pendingEdges: Array<{ id?: string; from: string; to: string; label?: string; both: boolean; lineNo: number }> = [];
+  const pendingEdges: Array<{ id?: string; from: string; to: string; label?: string; both: boolean; dashed: boolean; lineNo: number }> = [];
   const nodeStatus = new Map<string, ChangeStatus>();
-  const classStatements: Array<{ ids: string[]; status: ChangeStatus; lineNo: number }> = [];
+  const classStatements: Array<{ ids: string[]; status: ChangeStatus | "dotted"; lineNo: number }> = [];
 
   const declare = (ref: NodeRef, lineNo: number) => {
     validateId(ref.id, "node");
@@ -215,7 +224,7 @@ export function parseMermaid(source: string): ParseResult {
       classStatements.push({ ids: cm[1].split(",").map((x) => x.trim()), status: checkStatus(cm[2], lineNo), lineNo });
       return;
     }
-    if (/^class\b/.test(line)) throw lineError(lineNo, `expected "class id1,id2 new|changed|removed"`);
+    if (/^class\b/.test(line)) throw lineError(lineNo, `expected "class id1,id2 new|changed|removed|dotted"`);
     if (UNSUPPORTED_KEYWORDS.test(line)) {
       throw lineError(lineNo, `"${line.split(/\s/)[0]}" is not supported in this canvas subset`);
     }
@@ -230,11 +239,11 @@ export function parseMermaid(source: string): ParseResult {
       return;
     }
 
-    // Edge: [edgeId@]-->[|label|] target, or <--> for arrowheads at both ends
-    const em = /^(?:([A-Za-z][A-Za-z0-9_]*)@)?(<?-->)\s*/.exec(rest);
+    // Edge: [edgeId@]-->[|label|] target, <--> for arrowheads at both ends, -.-> / <-.-> for a dashed line
+    const em = /^(?:([A-Za-z][A-Za-z0-9_]*)@)?(<?(?:-->|-\.->))\s*/.exec(rest);
     if (!em) {
-      if (/^(-\.->|==>|---|-\.-|===|--[ox]|~~~|--\s)/.test(rest)) {
-        throw lineError(lineNo, `only "-->" and "<-->" edges are supported (optionally "eN@-->" and "-->|label|")`);
+      if (/^(==>|---|-\.-|===|--[ox]|~~~|--\s|-\.\s)/.test(rest)) {
+        throw lineError(lineNo, `only "-->", "<-->", "-.->" and "<-.->" edges are supported (optionally "eN@-->" and "-->|label|")`);
       }
       throw lineError(lineNo, `could not parse "${truncate(rest)}"`);
     }
@@ -255,7 +264,7 @@ export function parseMermaid(source: string): ParseResult {
     }
     declare(left.ref, lineNo);
     declare(right.ref, lineNo);
-    pendingEdges.push({ id: em[1], from: left.ref.id, to: right.ref.id, label, both: em[2] === "<-->", lineNo });
+    pendingEdges.push({ id: em[1], from: left.ref.id, to: right.ref.id, label, both: em[2].startsWith("<"), dashed: em[2].includes("."), lineNo });
   });
 
   if (direction === undefined) throw new CanvasError("mermaid_syntax", `diagram must start with "flowchart TD" or "flowchart LR"`);
@@ -278,7 +287,7 @@ export function parseMermaid(source: string): ParseResult {
       edgeIds.add(id);
       generatedEdgeIds.push(id);
     }
-    edges.push({ id, from: p.from, to: p.to, ...(p.label ? { label: p.label } : {}), ...(p.both ? { both: true } : {}) });
+    edges.push({ id, from: p.from, to: p.to, ...(p.label ? { label: p.label } : {}), ...(p.both ? { both: true } : {}), ...(p.dashed ? { line: "dashed" as const } : {}) });
   }
 
   for (const [id, status] of nodeStatus) nodes.get(id)!.status = status;
@@ -286,7 +295,9 @@ export function parseMermaid(source: string): ParseResult {
     for (const id of c.ids) {
       const target = nodes.get(id) ?? edges.find((e) => e.id === id);
       if (!target) throw lineError(c.lineNo, `class statement refers to unknown node or edge ${id} (edges need explicit ids: a e1@--> b)`);
-      target.status = c.status;
+      if (c.status !== "dotted") target.status = c.status;
+      else if ("from" in target) target.line = "dotted";
+      else throw lineError(c.lineNo, `class dotted is for edges; ${id} is a node`);
     }
   }
 

@@ -29,6 +29,7 @@ import {
   hasEnds,
   isGraphType,
   type GraphEdge,
+  type LineStyle,
   type GraphNode,
   type Reply,
   type XY,
@@ -1384,6 +1385,7 @@ function applyOp(
       if (label) edge.label = label;
       if (op.status) edge.status = op.status;
       if (op.both) edge.both = checkBoth(m);
+      if (op.line && op.line !== "solid") edge.line = checkLine(m, op.line);
       m.edges.set(id, edge);
       created.edges.push(id);
       log.push({ op: "add_edge", ...edge });
@@ -1407,6 +1409,11 @@ function applyOp(
         if (op.both) next.both = checkBoth(m);
         else delete next.both;
         entry.both = op.both;
+      }
+      if (op.line !== undefined) {
+        if (op.line === "solid") delete next.line;
+        else next.line = checkLine(m, op.line);
+        entry.line = op.line;
       }
       m.edges.set(op.id, next);
       log.push(entry);
@@ -1637,6 +1644,11 @@ function checkShape(m: Model, shape: GraphNode["shape"]): GraphNode["shape"] {
 function checkBoth(m: Model): true {
   if (m.type === "state") throw new CanvasError("invalid_transition", "a transition goes one way; draw two transitions for a way back");
   return true;
+}
+
+function checkLine(m: Model, line: Exclude<LineStyle, "solid">): Exclude<LineStyle, "solid"> {
+  if (m.type === "state") throw new CanvasError("invalid_transition", "transitions are drawn solid (dashed is kept for those possible from every state)");
+  return line;
 }
 
 function checkTransition(m: Model, from: string, to: string) {

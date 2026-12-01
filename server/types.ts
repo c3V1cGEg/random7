@@ -31,6 +31,9 @@ export type AnnotationKind = (typeof ANNOTATION_KINDS)[number];
 
 /** Proposal status of a node or edge; absent means "existing, unchanged". Serialized as Mermaid classes. */
 export const CHANGE_STATUSES = ["new", "changed", "removed"] as const;
+/** How an arrow's line is drawn; solid when absent. */
+export const LINE_STYLES = ["solid", "dashed", "dotted"] as const;
+export type LineStyle = (typeof LINE_STYLES)[number];
 export type ChangeStatus = (typeof CHANGE_STATUSES)[number];
 
 export const LIMITS = {
@@ -63,6 +66,8 @@ export interface GraphEdge {
   status?: ChangeStatus;
   /** Arrowheads at both ends (Mermaid `<-->`), e.g. a two-way sync. Flowcharts only. */
   both?: boolean;
+  /** Dashed (Mermaid `-.->`) or dotted (`-.->` with class `dotted`) line; solid when absent. Flowcharts only. */
+  line?: Exclude<LineStyle, "solid">;
 }
 
 export interface Graph {

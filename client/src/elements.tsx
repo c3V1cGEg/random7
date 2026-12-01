@@ -47,6 +47,8 @@ export interface CanvasEdgeData extends Record<string, unknown> {
   direction: Direction;
   /** State diagrams: a transition possible from every state (drawn dashed). */
   fromAny?: boolean;
+  /** Dashed or dotted line (flowcharts); solid when absent. */
+  line?: "dashed" | "dotted";
   /** Where each end attaches to its node. */
   from: EndAnchor;
   to: EndAnchor;
@@ -649,6 +651,7 @@ export const CanvasEdgeView = memo(function CanvasEdgeView(props: EdgeProps<Canv
     selected && "edge-selected",
     touched.has(id) && "edge-touched",
     data?.fromAny && "edge-any",
+    data?.line && `edge-line-${data.line}`,
   ]
     .filter(Boolean)
     .join(" ");

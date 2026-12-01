@@ -99,7 +99,7 @@ function flowchartChanges(a: BrowserState, b: BrowserState): ElementChange[] {
   const edges = compare<GraphEdge>(
     a.edges,
     b.edges,
-    { ends: (e) => [e.from, e.to], arrow: (e) => !!e.both, text: (e) => e.label ?? "", status: (e) => e.status ?? null },
+    { ends: (e) => [e.from, e.to], arrow: (e) => !!e.both, line: (e) => e.line ?? "solid", text: (e) => e.label ?? "", status: (e) => e.status ?? null },
     (e) => ({ type: "edge", name: edgeName(e) }),
     (e) => e.label ?? "",
   );

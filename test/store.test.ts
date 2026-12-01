@@ -55,7 +55,8 @@ test("parses inline node definitions, terminals, escapes and generated edge ids"
 test("rejects unsupported constructs clearly", () => {
   for (const src of [
     "flowchart TD\n subgraph x\n a-->b\n end",
-    "flowchart TD\n a -.-> b",
+    "flowchart TD\n a ==> b",
+    "flowchart TD\n a[A]:::dotted",
     "flowchart TD\n a --> b --> c",
     "flowchart TD\n a & b --> c",
     "sequenceDiagram\n a->>b: hi",
@@ -66,6 +67,23 @@ test("rejects unsupported constructs clearly", () => {
   ]) {
     assert.ok(["mermaid_syntax", "invalid_id"].includes(code(() => parseMermaid(src))), src);
   }
+});
+
+test("arrows can be dashed (-.->) or dotted (-.-> with class dotted), in Mermaid and by patch; state transitions stay solid", () => {
+  const src = "flowchart TD\n    a[\"A\"]\n    b[\"B\"]\n    a e1@--> b\n    a e2@-.-> b\n    b e3@<-.->|\"sync\"| a\n    class e3 dotted\n    classDef dotted stroke-dasharray:1 4,stroke-linecap:round";
+  const { graph } = parseMermaid(src);
+  assert.deepEqual(graph.edges.map((e) => [e.id, e.line ?? "solid", !!e.both]), [["e1", "solid", false], ["e2", "dashed", false], ["e3", "dotted", true]]);
+  assert.equal(toMermaid(graph), src, "written back the same way");
+  const s = new CanvasStore();
+  s.replaceDiagram(0, src, "clear", "agent");
+  s.applyPatch(s.revision, [{ op: "update_edge", id: "e1", line: "dotted" }, { op: "update_edge", id: "e3", line: "solid" }], "user");
+  assert.deepEqual(s.browserState().edges.map((e) => e.line ?? "solid"), ["dotted", "dashed", "solid"]);
+  s.applyPatch(s.revision, [{ op: "add_edge", id: "e4", from: "b", to: "a", line: "dashed" }], "agent");
+  assert.match(s.snapshot().diagram, /b e4@-\.-> a/);
+  const st = new CanvasStore("st", undefined, "state");
+  st.applyPatch(0, [{ op: "add_node", id: "x", label: "X", shape: "state" }, { op: "add_node", id: "y", label: "Y", shape: "state" }], "user");
+  assert.throws(() => st.applyPatch(st.revision, [{ op: "add_edge", from: "x", to: "y", line: "dashed" }], "user"), /solid/);
+  assert.equal(code(() => parseMermaid("flowchart TD\n a --> b\n class a dotted")), "mermaid_syntax", "dotted is for edges");
 });
 
 test("patches are atomic and revision-checked", () => {

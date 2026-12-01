@@ -23,6 +23,8 @@ export interface SelectionBarProps {
   onDirection(): void;
   /** Puts the selected bent arrows back to their automatic curve. */
   onStraighten(): void;
+  /** Draws the selected arrows solid, dashed or dotted (flowcharts). */
+  onLine(line: "solid" | "dashed" | "dotted"): void;
   onDelete(): void;
   /** State diagrams offer state shapes instead of flowchart ones. */
   diagram?: "flowchart" | "state";
@@ -242,6 +244,26 @@ export function SelectionBar(p: SelectionBarProps) {
           >
             ⇄
           </button>
+          {p.diagram !== "state" &&
+            (
+              [
+                ["solid", "Solid line"],
+                ["dashed", "Dashed line"],
+                ["dotted", "Dotted line"],
+              ] as const
+            ).map(([line, name]) => (
+              <button
+                key={line}
+                className={`tool line-style${p.edges.every((e) => (e.data?.line ?? "solid") === line) ? " on" : ""}`}
+                title={name}
+                aria-label={name}
+                onClick={() => p.onLine(line)}
+              >
+                <svg width="22" height="10" aria-hidden>
+                  <line x1="2" y1="5" x2="20" y2="5" className={`line-${line}`} />
+                </svg>
+              </button>
+            ))}
           {p.edges.some((e) => e.data?.bend) && (
             <button className="tool" title="Automatic curve: undo the bend (drag the middle of a selected arrow to bend it)" onClick={p.onStraighten}>
               ⤳
